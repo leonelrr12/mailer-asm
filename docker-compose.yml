@@ -1,0 +1,11 @@
+# Ejecución standalone del mailer (dev/pruebas).
+# En producción lo orquesta el docker-compose del repo CRM-GE, que lo
+# coloca en la red crmge-net para que crmge-api lo alcance como "mailer-api".
+services:
+  mailer:
+    build: .
+    container_name: mailer-api
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "127.0.0.1:3004:3004"
