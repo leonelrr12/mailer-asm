@@ -1,11 +1,23 @@
 const express = require('express');
 const nodemailer = require('nodemailer');
+const rateLimit = require('express-rate-limit');
 require('dotenv').config();
 
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: '100kb' }));
 
 const API_KEY = process.env.SERVICE_API_KEY;
+
+// Defensa en profundidad: rate limit por IP incluso para llamadas con key.
+const emailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000, // 1 hora
+  max: 50,                  // máx 50 correos por hora por IP
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Demasiadas solicitudes desde esta IP. Intenta más tarde.' },
+});
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok' });
@@ -19,7 +31,7 @@ const transporter = nodemailer.createTransport({
   }
 });
 
-app.post('/api/send-email', (req, res) => {
+app.post('/api/send-email', emailLimiter, (req, res) => {
   const { to, subject, text, html } = req.body;
   const authHeader = req.headers['authorization'];
 
@@ -29,6 +41,10 @@ app.post('/api/send-email', (req, res) => {
 
   if (!to || !subject || (!text && !html)) {
     return res.status(400).json({ error: 'Faltan campos requeridos (to, subject, text/html)' });
+  }
+
+  if (typeof to !== 'string' || !EMAIL_REGEX.test(to)) {
+    return res.status(400).json({ error: 'Email de destino inválido' });
   }
 
   const mailOptions = {
@@ -49,6 +65,10 @@ app.post('/api/send-email', (req, res) => {
 });
 
 const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Servidor de correos corriendo en el puerto ${PORT}`);
+});
+server.on('error', (err) => {
+  console.error('Error al iniciar servidor:', err.message);
+  process.exit(1);
 });
